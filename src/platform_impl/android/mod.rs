@@ -164,6 +164,18 @@ impl<T: 'static> Drop for EventLoop<T> {
     }
 }
 
+/// The time of the motion event whose `WindowEvent::Touch` events are being dispatched, in the
+/// `System.nanoTime()` base (CLOCK_MONOTONIC; MotionEvent.getEventTime). `Touch` carries no time:
+/// a fling's release velocity needs when each move happened, not when the loop got to it.
+static MOTION_EVENT_TIME_NS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// [`MOTION_EVENT_TIME_NS`], read during a `WindowEvent::Touch` callback; 0 before the first
+/// touch. An exported symbol, so a crate looks it up at run time and builds with any winit.
+#[no_mangle]
+pub extern "C" fn winit_android_motion_event_time_ns() -> i64 {
+    MOTION_EVENT_TIME_NS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl<T: 'static> EventLoop<T> {
     pub(crate) fn new(
         attributes: &PlatformSpecificEventLoopAttributes,
@@ -422,6 +434,8 @@ impl<T: 'static> EventLoop<T> {
                     },
                 };
                 if let Some(phase) = phase {
+                    MOTION_EVENT_TIME_NS
+                        .store(motion_event.event_time(), std::sync::atomic::Ordering::Relaxed);
                     let pointers: Box<dyn Iterator<Item = android_activity::input::Pointer<'_>>> =
                         match phase {
                             event::TouchPhase::Started | event::TouchPhase::Ended => {
